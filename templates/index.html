@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>双语校样 · 分组与确认</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>双语校样 · 分组与确认</h1>
+    <p class="sub">按行分段 → 连续段落配组 → 逐组确认 → 双栏打印</p>
+  </div>
+  <div class="progress">
+    <span id="group-total">{{ state.group_count }}</span> 组 ·
+    已确认 <span id="confirmed-count">{{ state.confirmed_count }}</span>
+    {% if state.ready %}
+      <a class="btn primary" href="{{ url_for('proof.print_view') }}" target="_blank" id="print-link" data-print="ready">打印双栏校样</a>
+    {% else %}
+      <button class="btn primary" id="print-link" data-print="blocked" disabled>打印双栏校样</button>
+    {% endif %}
+  </div>
+</header>
+
+{% if state.blockers %}
+<section class="blockers" id="blockers">
+  <strong>交印前还差：</strong>
+  <ul>{% for b in state.blockers %}<li>{{ b }}</li>{% endfor %}</ul>
+</section>
+{% else %}
+<section class="blockers ok" id="blockers"><strong>已满足交印条件：两栏段落全部入组，且每组都在最新版本确认。</strong></section>
+{% endif %}
+
+<main class="wrap">
+  <section class="panel" id="paste-panel">
+    <div class="panel-head">
+      <h2>1 · 粘贴稿件</h2>
+      <button class="btn ghost" id="toggle-paste" type="button">收起</button>
+    </div>
+    <div class="paste-body" id="paste-body">
+      <div class="paste-grid">
+        <label class="paste-col">
+          <span class="col-title">原稿（每行一段）<em id="left-n">{{ state.left_total }} 段</em></span>
+          <textarea id="left-raw" rows="10" spellcheck="false" placeholder="把原稿按行分段粘贴在这里">{{ state.left|join('\n') }}</textarea>
+        </label>
+        <label class="paste-col">
+          <span class="col-title">译稿（每行一段）<em id="right-n">{{ state.right_total }} 段</em></span>
+          <textarea id="right-raw" rows="10" spellcheck="false" placeholder="把译稿按行分段粘贴在这里">{{ state.right|join('\n') }}</textarea>
+        </label>
+      </div>
+      <div class="paste-actions">
+        <label class="inline"><input type="checkbox" id="reset" {% if state.group_count %}checked{% endif %} /> 清空分组与确认，载入后按原序重新配对</label>
+        <label class="inline">核对人 <input type="text" id="user-name" class="user-input" maxlength="60" placeholder="姓名" value="{{ request.cookies.get('proof_user','') }}" /></label>
+        <button class="btn" id="btn-load">载入并配对</button>
+        <button class="btn ghost" id="btn-autopair" {% if not state.has_text %}disabled{% endif %}>按原序重新配对</button>
+      </div>
+      <p class="hint">载入或重新配对会清空旧分组、确认与未处理草稿，请确认已无须保留的材料。</p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>2 · 分组与确认</h2>
+      <span class="legend">
+        <i class="dot pending"></i>待确认
+        <i class="dot stale"></i>改版待重审
+        <i class="dot confirmed"></i>已确认
+        <span class="pill omitted">省译</span><span class="pill added">增补</span>
+      </span>
+    </div>
+
+    {% if not state.groups %}
+      <p class="empty">还没有分组。先在上方粘贴稿件并载入。</p>
+    {% else %}
+    <div class="group-list" id="group-list">
+      {% for g in state.groups %}
+      <article class="group {{ g.status }}" id="group-{{ g.id }}"
+               data-group-id="{{ g.id }}" data-rev="{{ g.rev }}" data-status="{{ g.status }}">
+        <div class="group-head">
+          <span class="ord">组 {{ loop.index }}</span>
+          <span class="ver" title="对应关系版本 / 页面版本">r{{ g.rev }}</span>
+          {% if g.side_label %}<span class="pill {{ g.side_code }}">{{ g.side_label }}</span>{% endif %}
+          {% if g.status == 'confirmed' %}
+            <span class="state confirmed">✓ {{ g.confirmation.user }} 确认于 {{ g.confirmation.created_at }}</span>
+          {% elif g.status == 'stale' %}
+            <span class="state stale">⚠ 曾由 {{ g.stale_confirmation.user }} 于 {{ g.stale_confirmation.created_at }} 确认过旧版本，改组后须重审</span>
+          {% else %}
+            <span class="state pending">待确认</span>
+          {% endif %}
+          <span class="spacer"></span>
+          <span class="range">原 {{ g.left_start if g.left_start else '—' }}–{{ g.left_end if g.left_end else '—' }}
+            / 译 {{ g.right_start if g.right_start else '—' }}–{{ g.right_end if g.right_end else '—' }}</span>
+        </div>
+        <div class="compare">
+          <div class="col left-col">
+            {% if g.left_paras %}
+              {% for p in g.left_paras %}<p class="para"><span class="pnum">{{ p.n }}</span>{{ p.text }}</p>{% endfor %}
+            {% else %}
+              <p class="blank">（本组原稿栏留空 · 增补）</p>
+            {% endif %}
+          </div>
+          <div class="col right-col">
+            {% if g.right_paras %}
+              {% for p in g.right_paras %}<p class="para"><span class="pnum">{{ p.n }}</span>{{ p.text }}</p>{% endfor %}
+            {% else %}
+              <p class="blank">（本组译稿栏留空 · 省译）</p>
+            {% endif %}
+          </div>
+        </div>
+        <div class="group-actions">
+          {% if g.status == 'confirmed' %}
+            <button class="btn small ghost act-unconfirm" data-group="{{ g.id }}" data-rev="{{ g.rev }}">撤销确认</button>
+          {% else %}
+            <button class="btn small primary act-confirm" data-group="{{ g.id }}" data-rev="{{ g.rev }}">确认本组 r{{ g.rev }}</button>
+          {% endif %}
+          <button class="btn small ghost act-split-toggle" data-group="{{ g.id }}" data-rev="{{ g.rev }}">拆组</button>
+          {% if g.next_id %}
+            <button class="btn small ghost act-merge" data-group="{{ g.id }}" data-rev="{{ g.rev }}"
+                    data-neighbor="{{ g.next_id }}" data-neighbor-rev="{{ g.next_rev }}">与下一组合并</button>
+          {% endif %}
+        </div>
+        <form class="split-form" data-group="{{ g.id }}" data-rev="{{ g.rev }}" hidden>
+          <span class="split-label">拆点：</span>
+          {% if g.left_start %}
+            <label>原稿第 <input type="number" name="cut_left" min="{{ g.left_start }}" max="{{ g.left_end }}"
+              value="{% if g.left_len > 1 %}{{ g.left_end }}{% endif %}" /> 段起归后组</label>
+          {% endif %}
+          {% if g.right_start %}
+            <label>译稿第 <input type="number" name="cut_right" min="{{ g.right_start }}" max="{{ g.right_end }}"
+              value="{% if g.right_len > 1 %}{{ g.right_end }}{% endif %}" /> 段起归后组</label>
+          {% endif %}
+          <button class="btn small" type="submit">执行拆组</button>
+          <button class="btn small ghost act-cancel" type="button">取消</button>
+          <span class="inline-error"></span>
+        </form>
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  {% if state.drafts %}
+  <section class="panel drafts-panel">
+    <div class="panel-head">
+      <h2>3 · 被挡下的草稿 / 冲突</h2>
+      <span class="hint">同一组被两人同时修改时，后到（且基于旧版本）的改动不会覆盖，操作意图留在这里。</span>
+    </div>
+    <div class="draft-list">
+      {% for d in state.drafts %}
+      <article class="draft" id="draft-{{ d.id }}" data-draft="{{ d.id }}">
+        <div class="draft-head">
+          <span class="pill conflict">冲突</span>
+          <strong>{{ d.action_label }}</strong>
+          <span class="muted">组 #{{ d.group_id }} · 基于 r{{ d.base_rev }}{% if d.conflict %} · 当前 r{{ d.conflict.current_rev }}{% endif %} · {{ d.user }} · {{ d.created_at }}</span>
+        </div>
+        <p class="draft-intent">{{ d.payload_text }}</p>
+        <p class="draft-reason">{{ d.reason }}</p>
+        {% if d.applyable and d.group_exists %}
+          <div class="draft-actions">
+            <button class="btn small act-draft-apply" data-draft="{{ d.id }}">按当前版本落版</button>
+            <button class="btn small ghost act-draft-discard" data-draft="{{ d.id }}">丢弃草稿</button>
+          </div>
+        {% else %}
+          <div class="draft-actions">
+            <span class="hint">此类草稿不能自动落版（旧页面的确认不能替新组背书）；请重新核对当前版本后手动确认。</span>
+            <button class="btn small ghost act-draft-discard" data-draft="{{ d.id }}">丢弃草稿</button>
+          </div>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

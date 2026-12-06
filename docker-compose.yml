@@ -1,0 +1,22 @@
+name: bilingual-proofread
+
+services:
+  web:
+    build: .
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      DB_PATH: /data/proofread.sqlite3
+      SECRET_KEY: ${SECRET_KEY:-change-me-before-real-use}
+    volumes:
+      - proof-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  proof-data:

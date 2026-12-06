@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>双栏校样 · 打印</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='print.css') }}" />
+</head>
+<body>
+{% if blocked %}
+<div class="blocked">
+  <h1>尚未满足交印条件</h1>
+  <ul>{% for b in state.blockers %}<li>{{ b }}</li>{% endfor %}</ul>
+  <p>请回到 <a href="{{ url_for('proof.index') }}">校稿页</a> 完成分组与确认后再打印。</p>
+</div>
+{% else %}
+<div class="toolbar no-print">
+  <span>共 {{ state.group_count }} 组 · 左栏 {{ state.left_total }} 段 / 右栏 {{ state.right_total }} 段 · 全部入组且逐组确认 · 生成于 {{ generated if generated else '' }}</span>
+  <button onclick="window.print()">打印</button>
+</div>
+<div class="sheets">
+  <header class="sheet-head">
+    <h1>双语读本 · 双栏校样</h1>
+    <p>原稿 {{ state.left_total }} 段 · 译稿 {{ state.right_total }} 段 · {{ state.group_count }} 组 · 逐组已确认</p>
+  </header>
+  {% for row in state.groups %}
+  <section class="proof-group">
+    <div class="proof-head">
+      <span>组 {{ loop.index }} / r{{ row.rev }}</span>
+      {% if row.side_label %}<span class="mark">{{ '省译' if row.side_code == 'omitted' else '增补' }}</span>{% endif %}
+      <span class="proof-confirm">✓ {{ row.confirmation.user }} · {{ row.confirmation.created_at }}</span>
+    </div>
+    <div class="proof-cols">
+      <div class="left-col">
+        {% if row.left_paras %}
+          {% for p in row.left_paras %}<p><b>{{ p.n }}</b> {{ p.text }}</p>{% endfor %}
+        {% else %}
+          <p class="blank">〔原稿栏留空 · 增补〕</p>
+        {% endif %}
+      </div>
+      <div class="right-col">
+        {% if row.right_paras %}
+          {% for p in row.right_paras %}<p><b>{{ p.n }}</b> {{ p.text }}</p>{% endfor %}
+        {% else %}
+          <p class="blank">〔译稿栏留空 · 省译〕</p>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+  {% endfor %}
+  <footer class="sheet-foot">
+    <p>核对：{% for row in state.groups %}{{ row.confirmation.user }}{% if not loop.last %}、{% endif %}{% endfor %}</p>
+    <p>本样张由校稿系统生成；分组 r 版本与确认记录一一对应。</p>
+  </footer>
+</div>
+{% endif %}
+</body>
+</html>
